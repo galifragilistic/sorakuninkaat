@@ -16,7 +16,7 @@ Uusin versio löytyy [Releases-sivulta](https://github.com/galifragilistic/sorak
 - **Kuusi rataa** soralla, hiekalla, jäällä, asfaltilla ja lumessa, mäkineen, siltoineen, tunneleineen ja hyppyreineen
 - **Kuusi autoa** omilla ominaisuuksillaan, väreillä, kuvioilla ja kilpanumerolla kyljessä, katolla tai konepellillä
 - **Sää ja vuorokaudenaika:** aamu, päivä, ilta ja yö sekä aurinko, sade, lumisade ja sumu
-- **Jaettu ruutu 1–4 pelaajalle** näppäimistöillä ja ohjaimilla, tyhjille paikoille tekoälykuskit
+- **Jaettu ruutu 1–4 pelaajalle** näppäimistöillä ja ohjaimilla, tyhjille paikoille botit
 - **Verkkopeli** lähiverkossa tai suoralla IP-osoitteella, enintään 8 pelaajaa
 - **Rataeditori:** piirrä oma rata, säädä korkeudet, lisää sillat, tunnelit, hyppyrit ja maisema, ja koeaja heti
 - **Kaksi grafiikkatyyliä:** oletuksena Retro (PS1/N64-henkinen: matala resoluutio, terävät pikselit, dithering ja pikselifontti) tai Moderni

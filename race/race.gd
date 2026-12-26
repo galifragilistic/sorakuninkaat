@@ -12,6 +12,8 @@ extends Node3D
 @export var overlay_layer: int = 10
 @export var countdown_volume_db: float = -8.0
 
+const NET_LAG_PANEL: Script = preload("res://ui/debug/net_lag_panel.gd")
+
 var _cars: Array[Car] = []
 var _track: Track
 var _overlay: CanvasLayer
@@ -22,7 +24,7 @@ var _is_net: bool = false
 var _is_server: bool = true
 ## Car tuned by the debug panel (the first local player's), and the panel.
 var _tuning_car: Car
-var _tuning_panel: CarTuningPanel
+var _tuning_panel: TuningPanel
 ## Every car's sound, and the audio tuning panel (F2).
 var _audios: Array[CarAudio] = []
 var _audio_panel: AudioTuningPanel
@@ -96,7 +98,7 @@ func _spawn_cars() -> Array[RacerState]:
 			racer_name = tr("Pelaaja %d") % (player + 1)
 		if setup.is_ai:
 			ai_number += 1
-			racer_name = tr("Tekoäly %d") % ai_number
+			racer_name = tr("BOT %d") % ai_number
 			if _is_server:
 				_add_ai_driver(car)
 		var racer: RacerState = _race_manager.add_racer(car, player, racer_name, setup)
@@ -197,18 +199,23 @@ func _unhandled_input(event: InputEvent) -> void:
 		_toggle_audio_panel()
 
 
-## Debug: the car tuning panel (F1). Not in network games, where only the
-## host's physics count.
+## Debug: the car tuning panel (F1). In a network race, the lag control;
+## the car values would not count there, because the host simulates.
 func _toggle_tuning_panel() -> void:
 	if _tuning_panel != null:
 		_tuning_panel.queue_free()
 		_tuning_panel = null
 		return
 	_close_audio_panel()
-	if _is_net or _tuning_car == null:
+	if _is_net:
+		_tuning_panel = NET_LAG_PANEL.new() as TuningPanel
+		_overlay.add_child(_tuning_panel)
 		return
-	_tuning_panel = CarTuningPanel.new()
-	_tuning_panel.setup(_tuning_car, _cars)
+	if _tuning_car == null:
+		return
+	var cars_panel: CarTuningPanel = CarTuningPanel.new()
+	cars_panel.setup(_tuning_car, _cars)
+	_tuning_panel = cars_panel
 	_overlay.add_child(_tuning_panel)
 
 

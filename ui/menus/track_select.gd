@@ -171,7 +171,7 @@ func _build_panel() -> void:
 	)
 
 	_opponents_spinner = OptionSpinner.create(
-		tr("Tekoälykuskit"), PackedStringArray(["0", "1", "2", "3"]), GameState.ai_opponents
+		tr("BOT"), PackedStringArray(["0", "1", "2", "3"]), GameState.ai_opponents
 	)
 	_opponents_spinner.value_width = 110.0
 	_opponents_spinner.value_changed.connect(func(index: int) -> void: GameState.ai_opponents = index)

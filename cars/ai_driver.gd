@@ -1,7 +1,8 @@
 class_name AiDriver
 extends Node
 ## Computer driver: steers its car along the track's centre line
-## (SPEC.md section 4), slows down for corners and recovers when stuck.
+## (SPEC.md section 4), slows down for corners, goes around objects placed
+## on the road and recovers when stuck.
 ## Add it as a child of a Car and call setup().
 
 @export_group("Steering")
@@ -24,6 +25,14 @@ extends Node
 ## 1.0 = drives at the limit; lower values lift earlier everywhere.
 @export_range(0.5, 1.0, 0.01) var skill: float = 0.9
 
+@export_group("Avoidance")
+## Seconds of travel past the steering look-ahead that obstacles are planned for.
+@export var avoid_look_time: float = 0.9
+## Space kept between the car's body and an obstacle (m).
+@export var avoid_clearance: float = 0.45
+## Sideways shift per metre of travel that slows the car to hairpin speed.
+@export_range(0.15, 1.5, 0.01) var avoid_weave: float = 0.4
+
 @export_group("Recovery")
 @export var stuck_speed: float = 1.5
 @export var stuck_time: float = 1.2
@@ -42,8 +51,18 @@ extends Node
 
 var input: PlayerInput = PlayerInput.new()
 
+## A prop this far above or below the road is not standing on it (bridges).
+const ROAD_HEIGHT_MATCH: float = 2.5
+## Added to half the wheel track so the body, not only the tyres, clears.
+const BODY_OVERHANG: float = 0.25
+## A free strip of road narrower than this is not a way past (m).
+const MIN_GAP: float = 0.35
+
 var _car: Car
 var _track: Track
+## Objects on the road: x = lap offset, y = lateral (right positive),
+## z = half length along the road, w = half width across it.
+var _blocks: PackedVector4Array = PackedVector4Array()
 var _offset: float = 0.0
 var _stuck_timer: float = 0.0
 var _reverse_timer: float = 0.0
@@ -58,6 +77,7 @@ func setup(car: Car, track: Track) -> void:
 	_offset = track.get_offset_at(car.global_position)
 	_progress_from = _offset
 	car.input_source = input
+	_collect_blocks()
 
 
 func _physics_process(delta: float) -> void:
@@ -74,8 +94,10 @@ func _physics_process(delta: float) -> void:
 	if _update_stuck(speed, delta):
 		return
 
-	# Steering: aim at a point further down the road.
-	var aim: Vector3 = _track.get_position_at(_offset + look_ahead_distance + speed * look_ahead_time)
+	# Steering: aim further down the road, moved sideways to pass obstacles.
+	var avoid: Vector3 = _avoidance(speed)
+	var aim: Vector3 = _track.get_position_at(_offset + avoid.z)
+	aim += _track.get_right_at(_offset + avoid.z) * avoid.x
 	var to_aim: Vector3 = aim - _car.global_position
 	to_aim.y = 0.0
 	var forward: Vector3 = -_car.global_basis.z
@@ -91,10 +113,131 @@ func _physics_process(delta: float) -> void:
 	var surface: SurfaceData = _car.get_current_surface()
 	var grip: float = sqrt(surface.grip) if surface != null else 1.0
 	var target: float = lerpf(_car.get_top_speed(), hairpin_speed * grip, bend) * skill
+	if avoid.y > 0.0:
+		target = minf(target, lerpf(_car.get_top_speed(), hairpin_speed * grip, avoid.y) * skill)
 
 	input.throttle = 1.0 if speed < target else 0.0
 	input.brake = 1.0 if speed > target + brake_margin and speed > stuck_speed * 3.0 else 0.0
 	input.handbrake = false
+
+
+## Objects placed on the road, in the road's own frame. Off-road scenery is left out.
+func _collect_blocks() -> void:
+	_blocks = PackedVector4Array()
+	for child: Node in _track.get_children():
+		var scenery: TrackScenery = child as TrackScenery
+		if scenery == null:
+			continue
+		for prop: Vector4 in scenery.props:
+			var kind: int = roundi(prop.x)
+			var round_shape: bool = (
+				kind == TrackDesign.Prop.TREE
+				or kind == TrackDesign.Prop.ROCK
+				or kind == TrackDesign.Prop.TIRES
+			)
+			_add_block(scenery, Vector3(prop.y, 0.0, prop.z), prop.w, TrackDesign.PROP_SIZES[kind], round_shape)
+		var container_size: Vector3 = scenery.long_container_size
+		for stack: Vector4 in scenery.long_containers:
+			_add_block(scenery, Vector3(stack.x, 0.0, stack.y), stack.z, container_size, false)
+
+
+func _add_block(scenery: TrackScenery, local_pos: Vector3, yaw: float, size: Vector3, round_shape: bool) -> void:
+	var origin: Vector3 = scenery.to_global(local_pos)
+	# shortcut: closest centre line wins when two roads run close, upgrade if a prop stores its lap offset.
+	var offset: float = _track.get_offset_at(origin)
+	var road: Vector3 = _track.get_position_at(offset)
+	if absf(road.y - _track.get_ground_height(origin)) > ROAD_HEIGHT_MATCH:
+		return
+	var right: Vector3 = _track.get_right_at(offset)
+	var forward: Vector3 = _track.get_direction_at(offset)
+	var delta: Vector3 = origin - road
+	delta.y = 0.0
+	var lateral: float = delta.dot(right)
+	var across: float
+	var along: float
+	if round_shape:
+		across = size.x * 0.5
+		along = across
+	else:
+		var basis: Basis = scenery.global_basis * Basis(Vector3.UP, yaw)
+		across = absf(right.dot(basis.x)) * size.x * 0.5 + absf(right.dot(basis.z)) * size.z * 0.5
+		along = absf(forward.dot(basis.x)) * size.x * 0.5 + absf(forward.dot(basis.z)) * size.z * 0.5
+	if absf(lateral) - across > _track.road_width * 0.5:
+		return
+	_blocks.append(Vector4(offset, lateral, along, across))
+
+
+## x = lateral aim (m), y = how hard to slow (0..1), z = aim distance (m).
+func _avoidance(speed: float) -> Vector3:
+	var aim_distance: float = look_ahead_distance + speed * look_ahead_time
+	if _blocks.is_empty():
+		return Vector3(0.0, 0.0, aim_distance)
+	var preview: float = aim_distance + speed * avoid_look_time
+	var behind: float = _car.wheel_base
+	var road_limit: float = _track.road_width * 0.5 - (_car.track_width * 0.5 + BODY_OVERHANG)
+	if road_limit < MIN_GAP:
+		return Vector3(0.0, 0.0, aim_distance)
+	var length: float = _track.get_length()
+	var gaps: Array[Vector2] = [Vector2(-road_limit, road_limit)]
+	var nearest_front: float = INF
+	for block: Vector4 in _blocks:
+		var ahead: float = fposmod(block.x - _offset + length * 0.5, length) - length * 0.5
+		var front: float = ahead - block.z
+		var back: float = ahead + block.z
+		if back < -behind or front > preview:
+			continue
+		var lo: float = block.y - block.w - avoid_clearance
+		var hi: float = block.y + block.w + avoid_clearance
+		if hi < -road_limit or lo > road_limit:
+			continue
+		gaps = _cut_gaps(gaps, lo, hi)
+		if front > -1.0:
+			nearest_front = minf(nearest_front, maxf(front, 0.0))
+	if nearest_front == INF:
+		return Vector3(0.0, 0.0, aim_distance)
+	if gaps.is_empty():
+		var blocked_aim: float = aim_distance
+		if nearest_front < aim_distance:
+			blocked_aim = maxf(nearest_front - behind, look_ahead_distance * 0.5)
+		return Vector3(0.0, 1.0, blocked_aim)
+	var center: Vector3 = _track.get_position_at(_offset)
+	var car_lateral: float = (_car.global_position - center).dot(_track.get_right_at(_offset))
+	var chosen: float = _pick_lateral(gaps, car_lateral)
+	# Braking only for the extra move past simply returning to the centre line.
+	var extra: float = maxf(absf(chosen - car_lateral) - absf(car_lateral), 0.0)
+	var aim_at: float = aim_distance
+	if extra > MIN_GAP and nearest_front < aim_distance:
+		aim_at = maxf(nearest_front - behind, look_ahead_distance * 0.5)
+	var weave: float = extra / maxf(nearest_front, 4.0)
+	return Vector3(chosen, clampf(weave / avoid_weave, 0.0, 1.0), aim_at)
+
+
+func _cut_gaps(gaps: Array[Vector2], lo: float, hi: float) -> Array[Vector2]:
+	var result: Array[Vector2] = []
+	for gap: Vector2 in gaps:
+		if hi <= gap.x or lo >= gap.y:
+			result.append(gap)
+		else:
+			if lo - gap.x >= MIN_GAP:
+				result.append(Vector2(gap.x, lo))
+			if gap.y - hi >= MIN_GAP:
+				result.append(Vector2(hi, gap.y))
+	return result
+
+
+## The free gap the car is already in, else the nearest one, aiming back toward the centre.
+func _pick_lateral(gaps: Array[Vector2], prefer: float) -> float:
+	var best_gap: Vector2 = gaps[0]
+	var best_score: float = INF
+	for gap: Vector2 in gaps:
+		var outside: float = (
+			0.0 if prefer >= gap.x and prefer <= gap.y else minf(absf(prefer - gap.x), absf(prefer - gap.y))
+		)
+		var score: float = outside * 8.0 + absf(clampf(0.0, gap.x, gap.y))
+		if score < best_score:
+			best_score = score
+			best_gap = gap
+	return clampf(0.0, best_gap.x, best_gap.y)
 
 
 ## Returns true while a recovery action has taken over the controls.

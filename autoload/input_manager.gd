@@ -56,7 +56,7 @@ const ACTION_TERTIARY: StringName = &"menu_tertiary"
 ## Lobby tabs (LB / RB on a gamepad, Q / E on the keyboard).
 const ACTION_TAB_PREVIOUS: StringName = &"menu_tab_previous"
 const ACTION_TAB_NEXT: StringName = &"menu_tab_next"
-## Opens the car tuning panel in a race (F1).
+## Opens the car tuning panel in a race (F1). In a network race, the lag control.
 const ACTION_DEBUG_TUNING: StringName = &"debug_tuning"
 ## Opens the audio tuning panel in a race (F2).
 const ACTION_DEBUG_AUDIO: StringName = &"debug_audio"

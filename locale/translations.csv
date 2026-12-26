@@ -39,6 +39,8 @@ Aurinkoinen,Sunny
 Autotalli · %d/%d avattu,Garage · %d/%d unlocked
 Avattu: %s,Opened: %s
 Betoni,Concrete
+BOT,BOT
+BOT %d,BOT %d
 Dyyni,Dune
 EI VALMIS,NOT READY
 ESIKATSELU,PREVIEW
@@ -161,7 +163,7 @@ Näppäimistö (nuolet),Keyboard (arrows)
 OHJAIMET,CONTROLS
 OMINAISUUDET,STATS
 Odotetaan pelaajaa,Waiting for a player
-Odotetaan pelaajaa · %s lisää tekoälykuskin,Waiting for a player · %s adds a computer driver
+Odotetaan pelaajaa · %s lisää BOTin,Waiting for a player · %s adds a BOT
 Ohitit lähtöviivan sivusta – aja viivan yli,You went around the start line – drive over it
 Ohitit tarkastuspisteen sivusta – aja vilkkuvan portin läpi,You missed a checkpoint – drive through the blinking gate
 Ohjain,Gamepad
@@ -251,7 +253,6 @@ Sää,Weather
 TAKAISIN,BACK
 TALLENNA,SAVE
 TAUKO,PAUSED
-TEKOÄLY,COMPUTER
 TIE,ROAD
 TOISTA,REDO
 TULOSSA,COMING SOON
@@ -264,9 +265,6 @@ Tallennettuja ratoja ei vielä ole.,No saved tracks yet.
 Tallennus epäonnistui.,Saving failed.
 Talo,House
 Tauko,Pause
-Tekoäly,Computer
-Tekoäly %d,Computer %d
-Tekoälykuskit,Computer drivers
 Testaa:,Test:
 Tien leveys,Road width
 Tietokone,Computer
@@ -308,7 +306,7 @@ VÄRI,COLOUR
 Vähän,A few
 Välilehti,Tab
 Välilyönti,Space
-Väri / tekoäly,Colour / computer
+Väri / BOT,Colour / BOT
 YKSINPELI,SINGLE PLAYER
 Yhdistetään…,Connecting…
 Yhteys isäntään katkesi,Lost the connection to the host
@@ -321,7 +319,7 @@ kierrokset %d %% · kaasu %d %% · vaihde %d · %s,revs %d %% · throttle %d %% 
 kisa käynnissä,race on
 km/h,km/h
 ohitti,passed
-tai lisää tekoälykuski painamalla %s,or add a computer driver with %s
+tai lisää BOT painamalla %s,or add a BOT with %s
 ÄÄNTEN SÄÄTÖ · F2,SOUND TUNING · F2
 Äänenvoimakkuus,Volume
 ◀ %s ▶,◀ %s ▶

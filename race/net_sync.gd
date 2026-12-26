@@ -28,8 +28,6 @@ const FLOATS_PER_CAR: int = 12
 @export var predict_own_car: bool = true
 ## Further than this from the host's (extrapolated) position, the car jumps there (m).
 @export var correction_snap_distance: float = 5.0
-## Same for heading: a bigger difference, e.g. after a crash or reset, jumps (degrees).
-@export var correction_snap_degrees: float = 50.0
 ## Position differences this small are left alone; extrapolating the host's
 ## position along a straight line is never exact in a bend (m).
 @export var correction_dead_zone: float = 0.6
@@ -42,6 +40,8 @@ const FLOATS_PER_CAR: int = 12
 ## Share of the remaining heading difference removed per second.
 @export var correction_rotation_rate: float = 2.0
 ## The host's state is carried forward at most this far to meet the prediction (s).
+## A snapshot older than this is not applied to the own car: snapping to it
+## is the lag teleport.
 @export var max_prediction_lead: float = 0.4
 ## A position difference over stuck_distance that lasts this long (e.g. the
 ## two copies wedged on different sides of a post) also jumps (s, m).
@@ -65,8 +65,6 @@ const FLOATS_PER_CAR: int = 12
 @export var contact_position_rate: float = 20.0
 @export var contact_velocity_rate: float = 12.0
 @export var contact_rotation_rate: float = 12.0
-## Host: a remote input older than this counts as released (s).
-@export var input_timeout: float = 0.5
 ## Host: start without players who have not loaded the race by then (s).
 @export var start_wait_timeout: float = 10.0
 ## Client: how quickly the clock estimate follows the host (0..1 per snapshot).
@@ -82,7 +80,6 @@ var _clock: float = 0.0
 
 # Host
 var _remote_inputs: Dictionary = {}
-var _input_age: Dictionary = {}
 var _expected_peers: Array[int] = []
 var _ready_peers: Array[int] = []
 var _started: bool = false
@@ -99,9 +96,16 @@ var _puppet_inputs: Array[PlayerInput] = []
 var _host_heard: bool = false
 ## Index into _cars of this machine's own, locally driven car (-1 = none).
 var _predicted_index: int = -1
-## Newest snapshot and the local clock when it arrived.
+## Newest snapshot and the host clock it was taken at.
 var _latest_snapshot: PackedFloat32Array = PackedFloat32Array()
-var _latest_arrival: float = 0.0
+var _latest_host_time: float = 0.0
+## Metres of own-car disagreement a lag gap can explain. While this is left,
+## the car is eased back instead of snapped.
+var _correction_slack: float = 0.0
+## Debug lag (Network.debug_lag): inputs and snapshots waiting to be delivered.
+## Each entry has "due" (local clock, s) plus the packet fields.
+var _held_inputs: Array[Dictionary] = []
+var _held_snapshots: Array[Dictionary] = []
 ## Times the own car had to jump to the host's position (for tuning).
 var correction_jumps: int = 0
 var _stuck_time: float = 0.0
@@ -131,7 +135,6 @@ func _setup_host() -> void:
 			continue
 		var input: PlayerInput = PlayerInput.new()
 		_remote_inputs[_slots[i]] = input
-		_input_age[_slots[i]] = 0.0
 		_cars[i].input_source = input
 		_expected_peers.append(setup.peer_id)
 	for i: int in _cars.size():
@@ -174,13 +177,13 @@ func _physics_process(delta: float) -> void:
 
 func _host_tick(delta: float) -> void:
 	_check_start()
-	for slot: int in _input_age:
-		_input_age[slot] += delta
-		if _input_age[slot] > input_timeout:
-			(_remote_inputs[slot] as PlayerInput).clear()
+	_release_held_inputs()
 	_tick += 1
 	if _tick % snapshot_interval_ticks == 0:
-		_send("_rx_snapshot", [_clock, _build_snapshot()])
+		var snapshot: Dictionary = {"host_time": _clock, "data": _build_snapshot()}
+		if not _hold(_held_snapshots, snapshot):
+			_send("_rx_snapshot", [snapshot["host_time"], snapshot["data"]])
+	_release_held_snapshots()
 	_state_timer -= delta
 	if _state_timer <= 0.0:
 		_state_timer = race_state_interval
@@ -231,7 +234,6 @@ func _drop_peer(peer_id: int) -> void:
 		var setup: PlayerSetup = GameState.players[_slots[i]]
 		if _remote_inputs.has(_slots[i]) and setup.peer_id in [peer_id, 0]:
 			_remote_inputs.erase(_slots[i])
-			_input_age.erase(_slots[i])
 			remote_player_left.emit(_slots[i])
 
 
@@ -255,7 +257,19 @@ func receive_left(peer: int) -> void:
 
 
 ## Host: one tick of a client's driving input, passed on by Network.
+## A missing packet is not a released control: the last input stays until the
+## next one arrives or the peer leaves.
+## shortcut: a client that stops sending but stays connected keeps that input until ENet drops it, clear it sooner only if that car should stop first.
 func receive_input(peer: int, throttle: float, brake: float, steer: float, handbrake: bool, reset_held: bool) -> void:
+	var item: Dictionary = {
+		"peer": peer, "throttle": throttle, "brake": brake, "steer": steer,
+		"handbrake": handbrake, "reset": reset_held,
+	}
+	if not _hold(_held_inputs, item):
+		_apply_remote_input(peer, throttle, brake, steer, handbrake, reset_held)
+
+
+func _apply_remote_input(peer: int, throttle: float, brake: float, steer: float, handbrake: bool, reset_held: bool) -> void:
 	var slot: int = Network.get_slot_of_peer(peer)
 	if not _remote_inputs.has(slot):
 		return
@@ -265,7 +279,6 @@ func receive_input(peer: int, throttle: float, brake: float, steer: float, handb
 	input.steer = clampf(steer, -1.0, 1.0)
 	input.handbrake = handbrake
 	input.update_reset(reset_held)
-	_input_age[slot] = 0.0
 
 
 # --- Client --------------------------------------------------------------
@@ -297,12 +310,31 @@ func leave_race() -> void:
 
 
 func _client_tick() -> void:
+	_release_held_snapshots()
 	# Until the host has spoken, its race scene may not exist yet to receive inputs.
 	if not Network.is_online() or not _host_heard:
 		return
-	Network.send_race_input(InputManager.get_input(0))
+	_send_or_hold_input()
 	_apply_snapshots()
 	_correct_predicted_car(get_physics_process_delta_time())
+
+
+func _send_or_hold_input() -> void:
+	var input: PlayerInput = InputManager.get_input(0)
+	var item: Dictionary = {
+		"throttle": input.throttle, "brake": input.brake, "steer": input.steer,
+		"handbrake": input.handbrake, "reset": input.is_reset_held(),
+	}
+	if not _hold(_held_inputs, item):
+		Network.send_race_input(input)
+	for held: Dictionary in _take_due(_held_inputs):
+		var delayed: PlayerInput = PlayerInput.new()
+		delayed.throttle = float(held["throttle"])
+		delayed.brake = float(held["brake"])
+		delayed.steer = float(held["steer"])
+		delayed.handbrake = bool(held["handbrake"])
+		delayed.update_reset(bool(held["reset"]))
+		Network.send_race_input(delayed)
 
 
 func _apply_snapshots() -> void:
@@ -359,15 +391,25 @@ func _correct_predicted_car(delta: float) -> void:
 	var base: int = _predicted_index * FLOATS_PER_CAR
 	var host_velocity: Vector3 = _vec3(_latest_snapshot, base + 7)
 	var host_rotation: Quaternion = _quat(_latest_snapshot, base + 3)
-	var target: Vector3 = _vec3(_latest_snapshot, base) + host_velocity * _get_prediction_lead()
+	var speed: float = maxf(host_velocity.length(), car.linear_velocity.length())
+	var raw_lead: float = _get_snapshot_lead()
+	# The capped lead cannot reach a snapshot this old. Pulling the car there
+	# drops the player's control, so the local prediction stands.
+	if raw_lead > max_prediction_lead:
+		_correction_slack = maxf(_correction_slack, speed * (raw_lead - max_prediction_lead))
+		_stuck_time = 0.0
+		return
+	_correction_slack = maxf(0.0, _correction_slack - maxf(speed, correction_snap_distance) * delta)
+	var target: Vector3 = _vec3(_latest_snapshot, base) + host_velocity * raw_lead
 	var error: Vector3 = target - car.global_position
 	var current_rotation: Quaternion = car.global_basis.get_rotation_quaternion()
 	var angle_error: float = rad_to_deg(current_rotation.angle_to(host_rotation))
 
 	last_correction_error = error.length()
-	_stuck_time = _stuck_time + delta if error.length() > correction_stuck_distance else 0.0
-	if error.length() > correction_snap_distance or angle_error > correction_snap_degrees \
-			or _stuck_time > correction_stuck_seconds:
+	var snap_distance: float = correction_snap_distance + _correction_slack
+	var stuck_distance: float = correction_stuck_distance + _correction_slack
+	_stuck_time = _stuck_time + delta if error.length() > stuck_distance else 0.0
+	if error.length() > snap_distance or _stuck_time > correction_stuck_seconds:
 		_stuck_time = 0.0
 		car.global_transform = Transform3D(Basis(host_rotation), target)
 		car.linear_velocity = host_velocity
@@ -384,17 +426,69 @@ func _correct_predicted_car(delta: float) -> void:
 	var excess: float = error.length() - dead_zone
 	if excess > 0.0:
 		car.global_position += error.normalized() * excess * minf(1.0, position_rate * delta)
-	car.linear_velocity = car.linear_velocity.lerp(host_velocity, minf(1.0, velocity_rate * delta))
-	if angle_error > rotation_dead_zone:
-		var share: float = (angle_error - rotation_dead_zone) / angle_error
-		var turn: float = minf(1.0, rotation_rate * delta) * share
-		car.global_basis = Basis(current_rotation.slerp(host_rotation, turn))
+	# The snapshot's velocity and heading are from before the inputs still in
+	# flight. Copying them while driving alone kicks the car sideways.
+	if contact > 0.0:
+		car.linear_velocity = car.linear_velocity.lerp(host_velocity, minf(1.0, velocity_rate * delta))
+		if angle_error > rotation_dead_zone:
+			var share: float = (angle_error - rotation_dead_zone) / angle_error
+			var turn: float = minf(1.0, rotation_rate * delta) * share
+			car.global_basis = Basis(current_rotation.slerp(host_rotation, turn))
+
+
+## Debug lag: keep the packet until Network.debug_lag has passed. False means
+## the caller delivers it now. Turning the lag off releases what is waiting.
+func _hold(queue: Array[Dictionary], item: Dictionary) -> bool:
+	var lag: float = maxf(Network.debug_lag, 0.0)
+	if lag <= 0.0:
+		return false
+	item["due"] = _clock + lag
+	queue.append(item)
+	return true
+
+
+func _take_due(queue: Array[Dictionary]) -> Array[Dictionary]:
+	var ready: Array[Dictionary] = []
+	var release_all: bool = Network.debug_lag <= 0.0
+	var i: int = 0
+	while i < queue.size():
+		if release_all or float(queue[i]["due"]) <= _clock:
+			ready.append(queue[i])
+			queue.remove_at(i)
+		else:
+			i += 1
+	return ready
+
+
+func _release_held_inputs() -> void:
+	for held: Dictionary in _take_due(_held_inputs):
+		_apply_remote_input(
+			int(held["peer"]), float(held["throttle"]), float(held["brake"]), float(held["steer"]),
+			bool(held["handbrake"]), bool(held["reset"])
+		)
+
+
+func _release_held_snapshots() -> void:
+	for held: Dictionary in _take_due(_held_snapshots):
+		if _is_host:
+			_send("_rx_snapshot", [held["host_time"], held["data"]])
+		else:
+			_accept_snapshot(float(held["host_time"]), held["data"] as PackedFloat32Array)
 
 
 ## Client: how far the host's newest state is carried forward to reach this
-## machine's time (s).
+## machine's time (s). Capped; other cars use this.
 func _get_prediction_lead() -> float:
-	return minf(_clock - _latest_arrival + _get_round_trip(), max_prediction_lead)
+	return minf(_get_snapshot_lead(), max_prediction_lead)
+
+
+## Client: same distance with no cap. Above max_prediction_lead the newest
+## snapshot is too old to correct the own car against (s).
+func _get_snapshot_lead() -> float:
+	var age: float = (_clock + _clock_offset) - _latest_host_time
+	# Debug lag holds the input before it is sent and the snapshot before it
+	# is shown. Neither wait is in the snapshot age or in ENet's round trip.
+	return maxf(age, 0.0) + _get_round_trip() + maxf(Network.debug_lag, 0.0) * 2.0
 
 
 ## Client: 1 while the host has the own car touching another car, easing to 0
@@ -434,6 +528,12 @@ func _quat(data: PackedFloat32Array, index: int) -> Quaternion:
 
 @rpc("authority", "call_remote", "unreliable_ordered")
 func _rx_snapshot(host_time: float, data: PackedFloat32Array) -> void:
+	var item: Dictionary = {"host_time": host_time, "data": data}
+	if not _hold(_held_snapshots, item):
+		_accept_snapshot(host_time, data)
+
+
+func _accept_snapshot(host_time: float, data: PackedFloat32Array) -> void:
 	_host_heard = true
 	var offset: float = host_time - _clock
 	_clock_offset = lerpf(_clock_offset, offset, clock_smoothing) if _has_clock else offset
@@ -442,7 +542,7 @@ func _rx_snapshot(host_time: float, data: PackedFloat32Array) -> void:
 	if _snapshots.size() > max_snapshots:
 		_snapshots.pop_front()
 	_latest_snapshot = data
-	_latest_arrival = _clock
+	_latest_host_time = host_time
 
 
 @rpc("authority", "call_remote", "unreliable_ordered")

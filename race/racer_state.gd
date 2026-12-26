@@ -43,9 +43,9 @@ var finish_time: float = 0.0
 var did_not_finish: bool = false
 
 
-## Short label for chips and tags: "P1" for players, "AI" for computer drivers.
+## Short label for chips and tags: "P1" for players, "BOT" for computer drivers.
 func get_tag() -> String:
-	return "AI" if is_ai else "P%d" % (player_index + 1)
+	return "BOT" if is_ai else "P%d" % (player_index + 1)
 
 
 func has_best_lap() -> bool:

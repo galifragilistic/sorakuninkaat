@@ -58,6 +58,9 @@ var public_address: String = ""
 
 ## The running race's NetSync on this machine, or null (set by NetSync itself).
 var race_sync: NetSync
+## Debug, F1 in a network race: extra delay this machine adds to race inputs
+## and car snapshots, each way (s). Not saved.
+var debug_lag: float = 0.0
 
 ## Host: clients that have loaded the current race. Kept here rather than in
 ## the race scene, because a client can finish loading before the host does.

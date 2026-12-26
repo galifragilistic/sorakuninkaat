@@ -66,7 +66,7 @@ Moderni-tyyli on aiempi ilme: täysi tarkkuus, MSAA ja suodatetut tekstuurit.
 
 ## 4. Pelitilat ja moninpeli
 
-- **Yksinpeli:** yksittäinen kisa tekoälykuskeja vastaan. Pisteet kertyvät pelikerran ajan. Mestaruus, aika-ajo ja harjoitus: ks. § 10.
+- **Yksinpeli:** yksittäinen kisa botteja vastaan. Pisteet kertyvät pelikerran ajan. Mestaruus, aika-ajo ja harjoitus: ks. § 10.
 - **Moninpeli, jaettu ruutu 1–4 pelaajaa** (ensisijainen):
   - Jokaisella pelaajalla on oma `SubViewport` ja kamera, ja kaikki jakavat saman `World3D`:n.
   - Asettelut:
@@ -76,8 +76,8 @@ Moderni-tyyli on aiempi ilme: täysi tarkkuus, MSAA ja suodatetut tekstuurit.
     - 4 pelaajaa: 2×2
   - Ohjaimet: P1 näppäimistö (WASD), P2 näppäimistö (nuolet) tai ohjain. Ohjaimet liitetään aulassa A-painikkeella. Jokaisen pelaajan syöte erotellaan laitteen mukaan. Painikevihjeet vaihtuvat käytössä olevan laitteen mukaan.
   - Pelaajat voivat antaa itselleen nimen aulassa.
-  - Tyhjät paikat voi täyttää tekoälykuskeilla, jotka seuraavat radan keskilinjaa (`Curve3D`), hidastavat mutkiin ja palautuvat jumista.
-- **Verkko:** Godotin high-level multiplayer (ENet), lähiverkko (automaattinen haku) ja suora IP. Enintään 8 pelaajaa. Palvelinarkkitehtuuri: isäntä omistaa aulan ja simuloi kisan, ja jokaisella koneella on yksi pelaaja. Asiakas lähettää syötteensä, ennustaa oman autonsa liikkeen ja näyttää muut autot interpoloituna isännän tilannekuvista. Jos pelaaja poistuu kesken, paikka ei siirry tekoälylle.
+  - Tyhjät paikat voi täyttää boteilla, jotka seuraavat radan keskilinjaa (`Curve3D`), hidastavat mutkiin ja palautuvat jumista.
+- **Verkko:** Godotin high-level multiplayer (ENet), lähiverkko (automaattinen haku) ja suora IP. Enintään 8 pelaajaa. Palvelinarkkitehtuuri: isäntä omistaa aulan ja simuloi kisan, ja jokaisella koneella on yksi pelaaja. Asiakas lähettää syötteensä, ennustaa oman autonsa liikkeen ja näyttää muut autot interpoloituna isännän tilannekuvista. Jos pelaaja poistuu kesken, paikka ei siirry botille.
 
 ## 5. Näkymät ja siirtymät
 
@@ -184,7 +184,7 @@ Jokainen vaihe tehdään valmiiksi, ajetaan ja commitoidaan ennen seuraavaa.
 3. **Kisalogiikka ja HUD:** kierrokset, checkpointit, sijoitukset, ajat ja väliajat, minikartta, nopeusmittari ja vauriot.
 4. **Jaettu ruutu 2 pelaajalle:** SubViewportit, syötteet laitteen mukaan, oma HUD kummallekin (`06_Jaettu.png`).
 5. **Valikot:** teema, päävalikko, aula, auton ja radan valinta, tulokset sekä tauko. Täysi navigointi ohjaimella.
-6. **Laajennukset:** 3–4 pelaajaa, tekoälykuskit, lisää autoja ja ratoja, sää ja vuorokaudenajat, vauriot ja hypyt, äänet.
+6. **Laajennukset:** 3–4 pelaajaa, botit, lisää autoja ja ratoja, sää ja vuorokaudenajat, vauriot ja hypyt, äänet.
 7. **Verkkopeli:** ENet ja aulan Lähiverkko- ja Verkko-välilehdet.
 
 Vaiheet 1–7 ovat valmiit. Niiden jälkeen on lisätty:

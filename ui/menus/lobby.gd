@@ -95,7 +95,7 @@ func _build() -> void:
 	_build_settings()
 	_build_net_panel()
 	MenuKit.add_hints(self, [
-		[InputPrompts.Prompt.ACCEPT, tr("Valitse auto")], [InputPrompts.Prompt.SECONDARY, tr("Väri / tekoäly")],
+		[InputPrompts.Prompt.ACCEPT, tr("Valitse auto")], [InputPrompts.Prompt.SECONDARY, tr("Väri / BOT")],
 		[InputPrompts.Prompt.TERTIARY, tr("Nimi")],
 		[InputPrompts.Prompt.TABS, tr("Välilehti")], [InputPrompts.Prompt.START, tr("Aloita")],
 		[InputPrompts.Prompt.BACK, tr("Takaisin")],
@@ -772,18 +772,18 @@ func _refresh_cards() -> void:
 			else:
 				_empty_titles[i].text = tr("P%d · Liity ohjaimen %s-napilla") % [i + 1, accept_pad]
 			if not online:
-				_empty_notes[i].text = tr("tai lisää tekoälykuski painamalla %s") % secondary
+				_empty_notes[i].text = tr("tai lisää BOT painamalla %s") % secondary
 			elif Network.is_host():
-				_empty_notes[i].text = tr("Odotetaan pelaajaa · %s lisää tekoälykuskin") % secondary
+				_empty_notes[i].text = tr("Odotetaan pelaajaa · %s lisää BOTin") % secondary
 			else:
 				_empty_notes[i].text = tr("Odotetaan pelaajaa")
 			continue
 		_car_labels[i].text = setup.stats.display_name
 		_previews[i].show_setup(setup)
 		if setup.is_ai:
-			_name_labels[i].text = tr("Tekoäly")
+			_name_labels[i].text = tr("BOT")
 			_device_labels[i].text = tr("Tietokone")
-			MenuKit.set_chip(_status_chips[i], tr("TEKOÄLY"), UiStyle.INFO)
+			MenuKit.set_chip(_status_chips[i], tr("BOT"), UiStyle.INFO)
 			continue
 		_name_labels[i].text = GameState.get_player_name(i)
 		_device_labels[i].text = _get_device_text(i, setup)

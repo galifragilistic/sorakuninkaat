@@ -10,6 +10,13 @@ Versio on tiedostossa `project.godot` (`application/config/version`). Ylin kohta
 
 ## [0.7.0] - julkaisematon
 
+### Korjattu
+- Botit väistävät tielle asetetut esineet.
+- Verkkopelissä viive ei enää riistä pelaajalta auton hallintaa eikä sinkoa autoa muualle.
+
+### Muutettu
+- Tietokoneen ohjaamia autoja kutsutaan botiksi.
+
 ## [0.6.0] - 2026-11-22
 
 ### Lisätty
